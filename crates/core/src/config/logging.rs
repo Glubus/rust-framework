@@ -65,6 +65,7 @@ use super::{Env, Section, UnknownValue};
 /// | A channel's `level` | `LOG_DAILY_LEVEL`, `LOG_STDERR_LEVEL`, `LOG_STDOUT_LEVEL`, or `LOG_LARAVEL_CLOUD_SOCKET_LEVEL` | `level` |
 /// | `path` | | `storage/logs` |
 /// | `days` | `LOG_DAILY_DAYS` | `14` |
+/// | `request_span` | `LOG_REQUEST_SPAN` | `true` |
 ///
 /// Every channel receives every line. A channel may set its own level and format:
 ///
@@ -97,6 +98,10 @@ pub struct Logging {
     /// How many days of files the `daily` channel keeps, or `0` to keep every file.
     #[env("LOG_DAILY_DAYS", default = 14)]
     pub days: usize,
+    /// Whether each request runs in a `request` span. `false` skips it, unless OpenTelemetry or
+    /// an extra log layer needs it.
+    #[env("LOG_REQUEST_SPAN", default = true)]
+    pub request_span: bool,
 }
 
 /// Reads the channels that `LOG_CHANNEL` lists, each with the level from its own variable.

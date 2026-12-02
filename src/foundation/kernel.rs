@@ -27,6 +27,7 @@ pub(super) struct Kernel {
     pub(super) app: Arc<App>,
     pub(super) proxies: TrustProxies,
     pub(super) health: Option<String>,
+    pub(super) request_span: bool,
 }
 
 /// Wrap the router in the kernel. The kernel's parts make one layer, so a request pays for one boxed
@@ -106,7 +107,7 @@ where
     let is_reload_stream = kernel.app.config.app.debug && method == Method::GET && path == crate::view::reload::PATH;
 
     // Load balancers poll the health check, and the reload stream stays open, so neither is worth a span...
-    let span = if is_health_check || is_reload_stream {
+    let span = if is_health_check || is_reload_stream || !kernel.request_span {
         Span::none()
     } else {
         request_span(&mut request, &id, &origin)
@@ -542,6 +543,40 @@ mod tests {
             .await;
 
             assert!(body.expect("the body is cut off").is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn request_spans_can_be_turned_off() {
+        // Without a subscriber, every span is disabled.
+        let _subscriber = tracing::subscriber::set_default(tracing_subscriber::registry());
+
+        let cases = [
+            (true, false, "request"),
+            (false, false, "none"),
+            (false, true, "request"),
+        ];
+        for (request_span, extra_layer, expected) in cases {
+            let app = Application::configure()
+                .replace_env(crate::config::Env::from_iter([("APP_KEY", "")]))
+                .with_config(move |config, _| config.logging.request_span = request_span)
+                .with_logging(move |logging, _| {
+                    if extra_layer {
+                        logging.layer(tracing_subscriber::layer::Identity::new());
+                    }
+                })
+                .with_routing(|routing, _| {
+                    routing.api(|route: &mut Router| {
+                        route.get("/span", || async {
+                            tracing::Span::current()
+                                .metadata()
+                                .map_or("none", |metadata| metadata.name())
+                        });
+                    });
+                })
+                .create();
+
+            app.get("/api/span").await.assert_ok().assert_see(expected);
         }
     }
 }

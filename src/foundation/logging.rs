@@ -87,6 +87,19 @@ impl LogLayers {
         self.tracer_provider = Some(provider);
         self
     }
+
+    /// Whether an extra layer or an OpenTelemetry exporter may read the request span's fields.
+    pub(super) fn need_request_span(&self, config: &crate::config::Config) -> bool {
+        #[cfg(feature = "opentelemetry")]
+        let exported = config.opentelemetry.endpoint.is_some() || self.tracer_provider.is_some();
+        #[cfg(not(feature = "opentelemetry"))]
+        let exported = {
+            let _ = config;
+            false
+        };
+
+        exported || !self.layers.is_empty()
+    }
 }
 
 impl fmt::Debug for LogLayers {

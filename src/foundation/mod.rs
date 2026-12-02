@@ -1265,6 +1265,7 @@ fn assemble(
         app: Arc::clone(&shared),
         proxies: middleware.proxies.on_laravel_cloud(shared.config.app.laravel_cloud),
         health: health_path,
+        request_span: shared.config.logging.request_span || log_layers.need_request_span(&shared.config),
     };
     let router = kernel::wrap(router, kernel, boundary);
 

@@ -43,6 +43,7 @@ Laravel reads these environment variables when configuring logging:
 | `LOG_CHANNEL` | The [channels](#channels) to write to, such as `stderr,daily` | `stderr` |
 | `LOG_DAILY_LEVEL`, `LOG_STDERR_LEVEL`, `LOG_STDOUT_LEVEL` | A [channel's own level](#channel-levels-and-formats) | `LOG_LEVEL` |
 | `LOG_DAILY_DAYS` | How many days of files the `daily` channel keeps, or `0` to keep all of them | `14` |
+| `LOG_REQUEST_SPAN` | Whether each request runs in a [`request` span](#request-context) | `true` |
 
 <a name="log-levels"></a>
 ### Log levels
