@@ -680,9 +680,17 @@ fn compile_paths(
         fallback.fallback_service(root_fallback.unwrap_or_else(|| axum::routing::get(not_found).fallback(not_found)));
 
     let unmatched = serving.unmatched;
-    let static_files = ServeDir::new(public_path)
-        .call_fallback_on_method_not_allowed(true)
-        .fallback(ServeAssets { assets, fallback });
+    let serve_assets = ServeAssets { assets, fallback };
+    // Without a `public` directory, skip the filesystem lookup on every unmatched request.
+    let static_files = if public_path.is_dir() {
+        StaticFiles::Public(
+            ServeDir::new(public_path)
+                .call_fallback_on_method_not_allowed(true)
+                .fallback(serve_assets),
+        )
+    } else {
+        StaticFiles::Embedded(serve_assets)
+    };
 
     router
         .fallback_service(axum::routing::any(move |request: axum::extract::Request| {
@@ -690,11 +698,7 @@ fn compile_paths(
             async move {
                 match unmatched(request).await {
                     Ok(response) => response,
-                    Err(request) => static_files
-                        .oneshot(request)
-                        .await
-                        .expect("file serving is infallible")
-                        .into_response(),
+                    Err(request) => static_files.serve(request).await,
                 }
             }
         }))
@@ -710,6 +714,30 @@ fn compile_paths(
 
 async fn not_found() -> Error {
     abort(404)
+}
+
+/// Where an unmatched request looks for a file before reaching the fallback.
+#[derive(Clone)]
+enum StaticFiles {
+    Public(ServeDir<ServeAssets<axum::Router>>),
+    Embedded(ServeAssets<axum::Router>),
+}
+
+impl StaticFiles {
+    async fn serve(self, request: axum::extract::Request) -> axum::response::Response {
+        match self {
+            Self::Public(files) => files
+                .oneshot(request)
+                .await
+                .expect("file serving is infallible")
+                .into_response(),
+            Self::Embedded(assets) => assets
+                .oneshot(request)
+                .await
+                .expect("asset serving is infallible")
+                .into_response(),
+        }
+    }
 }
 
 fn compile_route(route: &Route, middleware: &MiddlewareConfig, serving: &Serving<'_>) -> MethodRouter {

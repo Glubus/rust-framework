@@ -89,6 +89,13 @@ async fn static_files_are_in_its_public_directory() {
         .assert_see("User-agent: *");
 }
 
+#[tokio::test]
+async fn unmatched_requests_are_404_without_a_public_directory() {
+    let root = TempDir::new("base-no-public");
+
+    app(&root).get("/missing").await.assert_not_found();
+}
+
 #[cfg(feature = "minijinja")]
 #[tokio::test]
 async fn the_root_view_is_in_its_resources_directory() {
