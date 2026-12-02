@@ -695,7 +695,8 @@ fn compile_paths(
     let unmatched = serving.unmatched;
     // The embedded assets are served whether or not the files in `public/` are: the static
     // fallback is built only when it will run, so an unmatched request never pays for a
-    // filesystem lookup when the application serves no static files.
+    // filesystem lookup when the application serves no static files. The fallback service is
+    // chosen once here, so each unmatched request clones only the service that will serve it.
     let serve_assets = ServeAssets { assets, fallback };
     let static_files = serve_static.then(|| {
         ServeDir::new(public_path)
@@ -703,28 +704,21 @@ fn compile_paths(
             .fallback(serve_assets.clone())
     });
 
-    router
-        .fallback_service(axum::routing::any(move |request: axum::extract::Request| {
+    // One fallback service per configuration: an unmatched request clones only the service
+    // that serves it, never both.
+    let fallback_service = match static_files {
+        Some(static_files) => axum::routing::any(move |request: axum::extract::Request| {
             let static_files = static_files.clone();
+            async move { serve_unmatched(request, unmatched, static_files).await }
+        }),
+        None => axum::routing::any(move |request: axum::extract::Request| {
             let serve_assets = serve_assets.clone();
-            async move {
-                match unmatched(request).await {
-                    Ok(response) => response,
-                    Err(request) => match static_files {
-                        Some(static_files) => static_files
-                            .oneshot(request)
-                            .await
-                            .expect("file serving is infallible")
-                            .into_response(),
-                        None => serve_assets
-                            .oneshot(request)
-                            .await
-                            .expect("asset serving is infallible")
-                            .into_response(),
-                    },
-                }
-            }
-        }))
+            async move { serve_unmatched(request, unmatched, serve_assets).await }
+        }),
+    };
+
+    router
+        .fallback_service(fallback_service)
         // Axum adds Allow, and OPTIONS returns it with a successful response instead of a 405...
         .method_not_allowed_fallback(|method: Method| async move {
             if method == Method::OPTIONS {
@@ -733,6 +727,28 @@ fn compile_paths(
                 abort(405).into_response()
             }
         })
+}
+
+/// Serves an unmatched request from the static files or the embedded assets, after the
+/// application's unmatched handler has declined it.
+async fn serve_unmatched<S>(
+    request: axum::extract::Request,
+    unmatched: Unmatched,
+    service: S,
+) -> axum::response::Response
+where
+    S: tower::Service<axum::extract::Request, Error = std::convert::Infallible> + Send + 'static,
+    S::Response: axum::response::IntoResponse,
+    S::Future: Send,
+{
+    match unmatched(request).await {
+        Ok(response) => response,
+        Err(request) => service
+            .oneshot(request)
+            .await
+            .expect("serving an unmatched request is infallible")
+            .into_response(),
+    }
 }
 
 async fn not_found() -> Error {
